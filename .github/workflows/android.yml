@@ -87,6 +87,14 @@ jobs:
           if ! grep -q 'window/handheld/orientation' "$project/project.godot"; then
             sed -i '/^\[display\]/a window/handheld/orientation=0' "$project/project.godot"
           fi
+          # Android requires ETC2/ASTC texture import before headless export.
+          sed -i '/^textures\/vram_compression\/import_etc2_astc[[:space:]]*=/d' "$project/project.godot"
+          if grep -q '^\[rendering\]' "$project/project.godot"; then
+            sed -i '/^\[rendering\]/a textures/vram_compression/import_etc2_astc=true' "$project/project.godot"
+          else
+            printf '\n[rendering]\ntextures/vram_compression/import_etc2_astc=true\n' >> "$project/project.godot"
+          fi
+          rm -rf "$project/.godot"
           cat > "$project/export_presets.cfg" <<EOF
           [preset.0]
           name="Android"
