@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - '.github/workflows/android.yml'
+      - 'FPVStrike_GitHub.zip'
       - 'FPV_Sandbox_0.2.zip'
       - 'FPV_Sandbox/**'
       - 'project.godot'
@@ -57,6 +59,14 @@ jobs:
           if [ -f FPV_Sandbox_0.2.zip ]; then
             unzip -q FPV_Sandbox_0.2.zip -d /tmp/game
             project=/tmp/game/FPV_Sandbox
+          elif [ -f FPVStrike_GitHub.zip ]; then
+            unzip -q FPVStrike_GitHub.zip -d /tmp/game
+            project_file=$(find /tmp/game -type f -name project.godot -print -quit)
+            if [ -z "$project_file" ]; then
+              echo "::error::FPVStrike_GitHub.zip does not contain a Godot project."
+              exit 1
+            fi
+            project=$(dirname "$project_file")
           elif [ -f FPV_Sandbox/project.godot ]; then
             project="$GITHUB_WORKSPACE/FPV_Sandbox"
           elif [ -f project.godot ]; then
