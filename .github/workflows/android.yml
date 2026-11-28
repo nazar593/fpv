@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - 'FPV_Sandbox_0.4.zip'
       - 'FPVStrike_GitHub.zip'
       - 'FPV_Sandbox_0.3.zip'
       - 'FPV_Sandbox_0.2.zip'
@@ -63,28 +64,9 @@ jobs:
           EOF
       - name: Prepare project
         run: |
-          if [ -f FPV_Sandbox_0.3.zip ]; then
-            unzip -q FPV_Sandbox_0.3.zip -d /tmp/game
-            project=/tmp/game/FPV_Sandbox_0.3
-          elif [ -f FPV_Sandbox_0.2.zip ]; then
-            unzip -q FPV_Sandbox_0.2.zip -d /tmp/game
-            project=/tmp/game/FPV_Sandbox
-          elif [ -f FPVStrike_GitHub.zip ]; then
-            unzip -q FPVStrike_GitHub.zip -d /tmp/game
-            project_file=$(find /tmp/game -type f -name project.godot -print -quit)
-            if [ -z "$project_file" ]; then
-              echo "::error::FPVStrike_GitHub.zip does not contain a Godot project."
-              exit 1
-            fi
-            project=$(dirname "$project_file")
-          elif [ -f FPV_Sandbox/project.godot ]; then
-            project="$GITHUB_WORKSPACE/FPV_Sandbox"
-          elif [ -f project.godot ]; then
-            project="$GITHUB_WORKSPACE"
-          else
-            echo "::error::Upload FPV_Sandbox_0.2.zip to the repository root."
-            exit 1
-          fi
+          test -f FPV_Sandbox_0.4.zip || { echo "::error::Upload FPV_Sandbox_0.4.zip first"; exit 1; }
+          unzip -q FPV_Sandbox_0.4.zip -d /tmp/game
+          project=/tmp/game/FPV_Sandbox_0.4
           test -f "$project/project.godot"
           echo "GAME_PROJECT=$project" >> "$GITHUB_ENV"
           if ! grep -q 'window/handheld/orientation' "$project/project.godot"; then
@@ -119,8 +101,8 @@ jobs:
           architectures/arm64-v8a=true
           architectures/x86=false
           architectures/x86_64=false
-          version/code=3
-          version/name="0.3"
+          version/code=4
+          version/name="0.4"
           package/unique_name="com.fpv.sandbox"
           package/name="FPV Sandbox"
           package/signed=true
@@ -131,14 +113,32 @@ jobs:
           EOF
       - name: Import Godot project
         run: godot --headless --path "$GAME_PROJECT" --editor --import
+      - name: Godot gameplay smoke tests and screenshots
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/qa"
+          python3 "$GAME_PROJECT/tests/check_source.py" | tee "$GITHUB_WORKSPACE/qa/static.txt"
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          timeout 240 xvfb-run -a -s "-screen 0 1280x720x24" godot --path "$GAME_PROJECT" --rendering-method gl_compatibility --script res://tests/smoke.gd -- "$GITHUB_WORKSPACE/qa" 2>&1 | tee "$GITHUB_WORKSPACE/qa/godot.log"
+          if grep -E 'SCRIPT ERROR|Parse Error|Shader compilation failed' "$GITHUB_WORKSPACE/qa/godot.log"; then exit 1; fi
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+      - name: Upload QA logs and actual screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FPV-QA-Screenshots
+          path: qa/
+          if-no-files-found: warn
       - name: Export signed debug APK
         run: |
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          godot --headless --path "$GAME_PROJECT" --export-debug Android "$GITHUB_WORKSPACE/dist/FPV-Sandbox-0.3.apk"
-          test -s "$GITHUB_WORKSPACE/dist/FPV-Sandbox-0.3.apk"
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$GITHUB_WORKSPACE/dist/FPV-Sandbox-0.3.apk"
+          godot --headless --path "$GAME_PROJECT" --export-debug Android "$GITHUB_WORKSPACE/dist/FPV-Sandbox-0.4.apk"
+          test -s "$GITHUB_WORKSPACE/dist/FPV-Sandbox-0.4.apk"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$GITHUB_WORKSPACE/dist/FPV-Sandbox-0.4.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: FPV-Sandbox-APK
-          path: dist/FPV-Sandbox-0.3.apk
+          path: dist/FPV-Sandbox-0.4.apk
           if-no-files-found: error
