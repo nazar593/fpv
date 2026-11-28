@@ -1,0 +1,115 @@
+name: Build FPV Sandbox APK
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'FPV_Sandbox_0.2.zip'
+      - 'FPV_Sandbox/**'
+      - 'project.godot'
+      - 'scripts/**'
+      - 'assets/**'
+      - 'shaders/**'
+      - 'main.tscn'
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK
+        run: sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+      - name: Install Godot 4.3 and templates
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot-builds/releases/download/4.3-stable
+          curl -fL --retry 3 "$base/Godot_v4.3-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v4.3-stable_linux.x86_64
+          sudo install /tmp/godot/Godot_v4.3-stable_linux.x86_64 /usr/local/bin/godot
+          curl -fL --retry 3 "$base/Godot_v4.3-stable_export_templates.tpz" -o /tmp/templates.zip
+          unzip -q /tmp/templates.zip -d /tmp/godot-templates
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          mv /tmp/godot-templates/templates "$HOME/.local/share/godot/export_templates/4.3.stable"
+      - name: Configure Android export
+        run: |
+          mkdir -p "$HOME/.config/godot" "$HOME/.android"
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
+          EOF
+      - name: Prepare project
+        run: |
+          if [ -f FPV_Sandbox_0.2.zip ]; then
+            unzip -q FPV_Sandbox_0.2.zip -d /tmp/game
+            project=/tmp/game/FPV_Sandbox
+          elif [ -f FPV_Sandbox/project.godot ]; then
+            project="$GITHUB_WORKSPACE/FPV_Sandbox"
+          elif [ -f project.godot ]; then
+            project="$GITHUB_WORKSPACE"
+          else
+            echo "::error::Upload FPV_Sandbox_0.2.zip to the repository root."
+            exit 1
+          fi
+          test -f "$project/project.godot"
+          echo "GAME_PROJECT=$project" >> "$GITHUB_ENV"
+          if ! grep -q 'window/handheld/orientation' "$project/project.godot"; then
+            sed -i '/^\[display\]/a window/handheld/orientation=0' "$project/project.godot"
+          fi
+          cat > "$project/export_presets.cfg" <<'EOF'
+          [preset.0]
+          name="Android"
+          platform="Android"
+          runnable=true
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path=""
+          encrypt_pck=false
+          encrypt_directory=false
+          script_export_mode=2
+
+          [preset.0.options]
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          version/code=2
+          version/name="0.2"
+          package/unique_name="com.fpv.sandbox"
+          package/name="FPV Sandbox"
+          package/signed=true
+          keystore/debug_user="androiddebugkey"
+          keystore/debug_password="android"
+          screen/immersive_mode=true
+          EOF
+      - name: Import Godot project
+        run: godot --headless --path "$GAME_PROJECT" --editor --import
+      - name: Export signed debug APK
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          godot --headless --path "$GAME_PROJECT" --export-debug Android "$GITHUB_WORKSPACE/dist/FPV-Sandbox-0.2.apk"
+          test -s "$GITHUB_WORKSPACE/dist/FPV-Sandbox-0.2.apk"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$GITHUB_WORKSPACE/dist/FPV-Sandbox-0.2.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FPV-Sandbox-APK
+          path: dist/FPV-Sandbox-0.2.apk
+          if-no-files-found: error
