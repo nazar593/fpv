@@ -3,8 +3,8 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - '.github/workflows/android.yml'
       - 'FPVStrike_GitHub.zip'
+      - 'FPV_Sandbox_0.3.zip'
       - 'FPV_Sandbox_0.2.zip'
       - 'FPV_Sandbox/**'
       - 'project.godot'
@@ -63,7 +63,10 @@ jobs:
           EOF
       - name: Prepare project
         run: |
-          if [ -f FPV_Sandbox_0.2.zip ]; then
+          if [ -f FPV_Sandbox_0.3.zip ]; then
+            unzip -q FPV_Sandbox_0.3.zip -d /tmp/game
+            project=/tmp/game/FPV_Sandbox_0.3
+          elif [ -f FPV_Sandbox_0.2.zip ]; then
             unzip -q FPV_Sandbox_0.2.zip -d /tmp/game
             project=/tmp/game/FPV_Sandbox
           elif [ -f FPVStrike_GitHub.zip ]; then
@@ -116,8 +119,8 @@ jobs:
           architectures/arm64-v8a=true
           architectures/x86=false
           architectures/x86_64=false
-          version/code=2
-          version/name="0.2"
+          version/code=3
+          version/name="0.3"
           package/unique_name="com.fpv.sandbox"
           package/name="FPV Sandbox"
           package/signed=true
@@ -131,11 +134,11 @@ jobs:
       - name: Export signed debug APK
         run: |
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          godot --headless --path "$GAME_PROJECT" --export-debug Android "$GITHUB_WORKSPACE/dist/FPV-Sandbox-0.2.apk"
-          test -s "$GITHUB_WORKSPACE/dist/FPV-Sandbox-0.2.apk"
-          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$GITHUB_WORKSPACE/dist/FPV-Sandbox-0.2.apk"
+          godot --headless --path "$GAME_PROJECT" --export-debug Android "$GITHUB_WORKSPACE/dist/FPV-Sandbox-0.3.apk"
+          test -s "$GITHUB_WORKSPACE/dist/FPV-Sandbox-0.3.apk"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$GITHUB_WORKSPACE/dist/FPV-Sandbox-0.3.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: FPV-Sandbox-APK
-          path: dist/FPV-Sandbox-0.2.apk
+          path: dist/FPV-Sandbox-0.3.apk
           if-no-files-found: error
